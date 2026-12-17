@@ -2891,7 +2891,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // マウスクリック後にボタンからフォーカスを外し、Enterキー押下時の意図しない再クリックを防ぐ
     // またシークバー操作後にフォーカスが残りキーボード操作が奪われるのを防ぐ
     document.addEventListener('click', (e) => {
-        const btn = e.target.closest('button');
+        const btn = e.target.closest('button, [role="button"]');
         if (btn) {
             btn.blur();
         }

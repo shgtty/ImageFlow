@@ -276,6 +276,9 @@ const FolderDrawer = (() => {
             clearTimeout(closeTimer);
             closeTimer = null;
         }
+        if (drawerEl.contains(document.activeElement) && typeof document.activeElement.blur === 'function') {
+            document.activeElement.blur();
+        }
         isOpen = false;
         drawerEl.classList.remove('open');
     }
@@ -485,6 +488,7 @@ const FolderDrawer = (() => {
             // クリック時・キーボード操作時のジャンプ処理
             const handleClick = (e) => {
                 e.stopPropagation();
+                item.blur();
                 activeFolderPath = folder.folderPath;
                 updateActiveHighlight();
 
