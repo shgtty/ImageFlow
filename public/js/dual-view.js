@@ -228,46 +228,51 @@ const DualView = (() => {
         if (onExitCallback) onExitCallback(currentIndex);
     }
 
-    async function getImageDims(url) {
+    async function getImageDims(url, resolvedSrc) {
         if (!url) return { width: 1, height: 1 };
-        if (dimensionCache.has(url)) {
-            const cached = dimensionCache.get(url);
+        const mediaInfo = typeof resolveMediaDisplay === 'function'
+            ? resolveMediaDisplay(url)
+            : { isVideo: typeof isVideoUrl === 'function' ? isVideoUrl(url) : false, renderAsVideo: typeof isVideoUrl === 'function' ? isVideoUrl(url) : false, src: url };
+        const targetSrc = resolvedSrc || mediaInfo.src;
+        const cacheKey = `${mediaInfo.renderAsVideo ? 'v' : 'i'}:${url}`;
+        if (dimensionCache.has(cacheKey)) {
+            const cached = dimensionCache.get(cacheKey);
             if (cached instanceof Promise) return cached;
             return cached;
         }
 
         const promise = new Promise((resolve) => {
-            const isVideo = typeof isVideoUrl === 'function' ? isVideoUrl(url) : false;
+            const isVideo = mediaInfo.renderAsVideo;
             if (isVideo) {
                 const video = document.createElement('video');
                 video.preload = 'metadata';
                 video.onloadedmetadata = () => {
                     const dims = { width: video.videoWidth, height: video.videoHeight };
-                    dimensionCache.set(url, dims);
+                    dimensionCache.set(cacheKey, dims);
                     resolve(dims);
                 };
                 video.onerror = () => {
                     const dims = { width: 16, height: 9 };
-                    dimensionCache.set(url, dims);
+                    dimensionCache.set(cacheKey, dims);
                     resolve(dims);
                 };
-                video.src = url;
+                video.src = targetSrc;
             } else {
                 const img = new Image();
                 img.onload = () => {
                     const dims = { width: img.naturalWidth, height: img.naturalHeight };
-                    dimensionCache.set(url, dims);
+                    dimensionCache.set(cacheKey, dims);
                     resolve(dims);
                 };
                 img.onerror = () => {
                     const dims = { width: 1, height: 1 };
-                    dimensionCache.set(url, dims);
+                    dimensionCache.set(cacheKey, dims);
                     resolve(dims);
                 };
-                img.src = url;
+                img.src = targetSrc;
             }
         });
-        dimensionCache.set(url, promise);
+        dimensionCache.set(cacheKey, promise);
         return promise;
     }
 
@@ -337,8 +342,13 @@ const DualView = (() => {
                     cell.style.justifyContent = 'center';
                 }
 
-                // Get dimensions to set aspect ratio
-                const dimsPromise = getImageDims(images[idx]);
+                const mediaUrl = images[idx];
+                const mediaInfo = typeof resolveMediaDisplay === 'function'
+                    ? resolveMediaDisplay(mediaUrl)
+                    : { isVideo: typeof isVideoUrl === 'function' ? isVideoUrl(mediaUrl) : false, renderAsVideo: typeof isVideoUrl === 'function' ? isVideoUrl(mediaUrl) : false, src: mediaUrl };
+
+                // Get dimensions to set aspect ratio (reuse mediaInfo.src so a single random frame is fetched)
+                const dimsPromise = getImageDims(mediaUrl, mediaInfo.src);
                 
                 const wrapper = document.createElement('div');
                 wrapper.className = 'image-wrapper';
@@ -346,7 +356,7 @@ const DualView = (() => {
                 wrapper.style.maxHeight = '100vh';
                 // width will be set after dims are loaded
 
-                const isVideo = typeof isVideoUrl === 'function' ? isVideoUrl(images[idx]) : false;
+                const isVideo = mediaInfo.renderAsVideo;
                 const img = document.createElement(isVideo ? 'video' : 'img');
                 if (isVideo) {
                     img.muted = true;
@@ -379,7 +389,7 @@ const DualView = (() => {
                         img.onload = resolve;
                         img.onerror = resolve;
                     }
-                    img.src = images[idx];
+                    img.src = mediaInfo.src;
                     
                     try {
                         const dims = await dimsPromise;
@@ -408,12 +418,12 @@ const DualView = (() => {
                 img.style.opacity = '1';
                 img.style.transition = 'none';
                 if (!isVideo) {
-                    img.alt = typeof getFilename === 'function' ? getFilename(images[idx]) : 'Image ' + (idx + 1);
+                    img.alt = typeof getFilename === 'function' ? getFilename(mediaUrl) : 'Image ' + (idx + 1);
                 }
 
                 wrapper.appendChild(img);
                 if (typeof window.createBookmarkButton === 'function') {
-                    const btn = window.createBookmarkButton(images[idx]);
+                    const btn = window.createBookmarkButton(mediaUrl);
                     wrapper.appendChild(btn);
                 }
 
@@ -665,6 +675,11 @@ const DualView = (() => {
         if (isActive) render();
     }
 
+    function refresh() {
+        dimensionCache.clear();
+        if (isActive) render();
+    }
+
     return {
         init,
         enter,
@@ -679,6 +694,7 @@ const DualView = (() => {
         updateImagesAndReset,
         toggleDirection,
         setDirection,
+        refresh,
         get isActive() { return isActive; },
         get interval() { return advanceInterval; },
         get isPaused() { return isPaused; },

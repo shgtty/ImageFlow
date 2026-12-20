@@ -299,7 +299,83 @@ function isTextInputElement(el) {
     return false;
 }
 
+const STORAGE_KEY_VIDEO_KEYFRAME = 'imageflow_video_as_keyframe';
+const STORAGE_KEY_VIDEO_KEYFRAME_MODE = 'imageflow_video_keyframe_mode';
+
+/**
+ * Checks if video keyframe image mode is enabled in localStorage.
+ * @returns {boolean}
+ */
+function isVideoKeyframeMode() {
+    try {
+        if (typeof window !== 'undefined' && window.imageflowVideoToolsAvailable === false) {
+            return false;
+        }
+        if (typeof localStorage === 'undefined') return false;
+        return localStorage.getItem(STORAGE_KEY_VIDEO_KEYFRAME) === 'true';
+    } catch (e) {
+        return false;
+    }
+}
+
+/**
+ * Gets the keyframe extraction order mode ('random' or 'sequential').
+ * @returns {'random' | 'sequential'}
+ */
+function getVideoKeyframeOrderMode() {
+    try {
+        if (typeof localStorage === 'undefined') return 'random';
+        return localStorage.getItem(STORAGE_KEY_VIDEO_KEYFRAME_MODE) === 'sequential' ? 'sequential' : 'random';
+    } catch (e) {
+        return 'random';
+    }
+}
+
+/**
+ * Converts a media URL (/image?path=...) to a keyframe image URL (/video-frame?path=...&mode=...&t=...).
+ * @param {string} url - The original media URL.
+ * @param {string|number} [seed] - Optional cache-busting token.
+ * @param {'random' | 'sequential'} [orderMode] - Optional extraction order mode override.
+ * @returns {string}
+ */
+function getVideoFrameUrl(url, seed, orderMode) {
+    if (!url) return '';
+    let frameUrl = url;
+    if (/^\/image(?=\?|$)/.test(url)) {
+        frameUrl = url.replace(/^\/image(?=\?|$)/, '/video-frame');
+    } else {
+        try {
+            const parsed = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
+            if (parsed.pathname === '/image') {
+                parsed.pathname = '/video-frame';
+                frameUrl = `${parsed.pathname}${parsed.search}`;
+            }
+        } catch (e) {
+            return url;
+        }
+    }
+    const mode = orderMode === 'sequential' || orderMode === 'random' ? orderMode : getVideoKeyframeOrderMode();
+    const token = seed !== undefined ? String(seed) : `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const sep = frameUrl.includes('?') ? '&' : '?';
+    return `${frameUrl}${sep}mode=${encodeURIComponent(mode)}&t=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Resolves how a media URL should be rendered based on the current video keyframe mode.
+ * @param {string} url - The media URL.
+ * @param {Object} [options] - Optional overrides ({ keyframeMode, orderMode, seed }).
+ * @returns {{ isVideo: boolean, asKeyframe: boolean, renderAsVideo: boolean, src: string }}
+ */
+function resolveMediaDisplay(url, options = {}) {
+    const isVideo = isVideoUrl(url);
+    const keyframeMode = typeof options.keyframeMode === 'boolean' ? options.keyframeMode : isVideoKeyframeMode();
+    const asKeyframe = isVideo && keyframeMode;
+    const renderAsVideo = isVideo && !asKeyframe;
+    const src = asKeyframe ? getVideoFrameUrl(url, options.seed, options.orderMode) : url;
+    return { isVideo, asKeyframe, renderAsVideo, src };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { getFolderPath, getFolderDisplayName, getFilename, escapeHTML, getFolderBounds, isVideoUrl, debounce, isCursorInSeekbarHoverArea, isTextInputElement };
+    module.exports = { getFolderPath, getFolderDisplayName, getFilename, escapeHTML, getFolderBounds, isVideoUrl, isVideoKeyframeMode, getVideoKeyframeOrderMode, getVideoFrameUrl, resolveMediaDisplay, STORAGE_KEY_VIDEO_KEYFRAME, STORAGE_KEY_VIDEO_KEYFRAME_MODE, debounce, isCursorInSeekbarHoverArea, isTextInputElement };
 }
 

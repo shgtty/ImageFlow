@@ -98,6 +98,79 @@ document.addEventListener('DOMContentLoaded', () => {
     let seekbarPeekHideTimer = null;
     const SEEKBAR_PEEK_HIDE_DELAY = 1000;
     const STORAGE_KEY_ENABLE_INCLUDE = 'imageflow_enable_include';
+    const STORAGE_KEY_VIDEO_KEYFRAME = 'imageflow_video_as_keyframe';
+    const STORAGE_KEY_VIDEO_KEYFRAME_MODE = 'imageflow_video_keyframe_mode';
+    let videoAsKeyframe = localStorage.getItem(STORAGE_KEY_VIDEO_KEYFRAME) === 'true';
+    let videoKeyframeMode = localStorage.getItem(STORAGE_KEY_VIDEO_KEYFRAME_MODE) === 'sequential' ? 'sequential' : 'random';
+    let videoToolsStatus = null; // null = unchecked, { available, ffmpeg, ffprobe }
+
+    function updateVideoKeyframeSettingUI() {
+        const videoKeyframeCheckbox = document.getElementById('settings-video-keyframe');
+        const videoKeyframeToggle = document.getElementById('settings-video-keyframe-toggle');
+        const videoKeyframeWarning = document.getElementById('settings-video-keyframe-warning');
+        const videoKeyframeModeSelect = document.getElementById('settings-video-keyframe-mode');
+        const isUnavailable = videoToolsStatus !== null && !videoToolsStatus.available;
+
+        if (videoKeyframeCheckbox) {
+            videoKeyframeCheckbox.disabled = isUnavailable;
+            videoKeyframeCheckbox.checked = !isUnavailable && videoAsKeyframe;
+        }
+        if (videoKeyframeToggle) {
+            videoKeyframeToggle.style.opacity = isUnavailable ? '0.5' : '';
+            videoKeyframeToggle.style.cursor = isUnavailable ? 'not-allowed' : '';
+        }
+        if (videoKeyframeModeSelect) {
+            videoKeyframeModeSelect.value = videoKeyframeMode;
+            videoKeyframeModeSelect.disabled = isUnavailable || !videoAsKeyframe;
+            videoKeyframeModeSelect.style.opacity = (isUnavailable || !videoAsKeyframe) ? '0.5' : '';
+            videoKeyframeModeSelect.style.cursor = (isUnavailable || !videoAsKeyframe) ? 'not-allowed' : '';
+        }
+        if (videoKeyframeWarning) {
+            if (isUnavailable) {
+                const missing = [];
+                if (!videoToolsStatus.ffmpeg) missing.push('ffmpeg');
+                if (!videoToolsStatus.ffprobe) missing.push('ffprobe');
+                const missingText = missing.length > 0 ? missing.join(' / ') : 'ffmpeg / ffprobe';
+                videoKeyframeWarning.textContent = `${missingText} がインストールされていないため利用できません。`;
+                videoKeyframeWarning.style.display = 'block';
+            } else {
+                videoKeyframeWarning.textContent = '';
+                videoKeyframeWarning.style.display = 'none';
+            }
+        }
+    }
+
+    async function checkVideoTools() {
+        try {
+            const res = await fetch('/api/video-tools');
+            if (!res.ok) throw new Error('Failed to check video tools');
+            videoToolsStatus = await res.json();
+        } catch (e) {
+            videoToolsStatus = { available: false, ffmpeg: false, ffprobe: false };
+        }
+        window.imageflowVideoToolsAvailable = !!videoToolsStatus.available;
+        updateVideoKeyframeSettingUI();
+
+        if (!videoToolsStatus.available && videoAsKeyframe) {
+            refreshViewsForVideoMode();
+        }
+    }
+
+    function refreshViewsForVideoMode() {
+        if (typeof DualView !== 'undefined' && typeof DualView.refresh === 'function') {
+            DualView.refresh();
+        }
+        if (typeof GalleryView !== 'undefined' && GalleryView.isActive && typeof GalleryView.enter === 'function' && Array.isArray(allImagesUrls)) {
+            const currentIdx = GalleryView.currentIndex || 0;
+            GalleryView.enter(allImagesUrls, currentIdx, { onEnd: handleGalleryEnd });
+        }
+        if (typeof FolderDrawer !== 'undefined' && typeof FolderDrawer.refresh === 'function') {
+            FolderDrawer.refresh();
+        }
+        if (typeof bookmarkModal !== 'undefined' && bookmarkModal && bookmarkModal.style.display === 'block' && typeof renderBookmarkList === 'function') {
+            renderBookmarkList();
+        }
+    }
     const STORAGE_KEY_COLOR_MODE = 'imageflow_color_mode';
     const STORAGE_KEY_CURSOR_TOOLTIP = 'imageflow_cursor_tooltip';
     const STORAGE_KEY_GALLERY_CONFIG_FILES = 'imageflow_gallery_config_files';
@@ -1540,6 +1613,9 @@ document.addEventListener('DOMContentLoaded', () => {
         previousFocus = document.activeElement;
         
         syncSettingsToUI();
+        if (videoToolsStatus === null) {
+            checkVideoTools();
+        }
         
         settingsModal.style.display = 'block';
         document.body.style.overflow = 'hidden';
@@ -1628,6 +1704,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (enableIncludeCheckbox) {
             enableIncludeCheckbox.checked = enableInclude;
         }
+
+        // Video Keyframe Mode
+        updateVideoKeyframeSettingUI();
 
         // Columns
         const columnRange = document.getElementById('settings-column-count');
@@ -2054,6 +2133,44 @@ document.addEventListener('DOMContentLoaded', () => {
             setIncludeEnabledFromUI(enableIncludeCheckbox.checked);
         });
     }
+
+    // Video Keyframe Mode
+    const videoKeyframeCheckbox = document.getElementById('settings-video-keyframe');
+    if (videoKeyframeCheckbox) {
+        videoKeyframeCheckbox.addEventListener('change', () => {
+            setVideoKeyframeModeFromUI(videoKeyframeCheckbox.checked);
+        });
+    }
+
+    // Video Keyframe Order Mode
+    const videoKeyframeModeSelect = document.getElementById('settings-video-keyframe-mode');
+    if (videoKeyframeModeSelect) {
+        videoKeyframeModeSelect.addEventListener('change', () => {
+            setVideoKeyframeOrderModeFromUI(videoKeyframeModeSelect.value);
+        });
+    }
+
+    function setVideoKeyframeModeFromUI(enable) {
+        if (videoToolsStatus !== null && !videoToolsStatus.available) {
+            updateVideoKeyframeSettingUI();
+            return;
+        }
+        videoAsKeyframe = !!enable;
+        localStorage.setItem(STORAGE_KEY_VIDEO_KEYFRAME, videoAsKeyframe ? 'true' : 'false');
+        updateVideoKeyframeSettingUI();
+        refreshViewsForVideoMode();
+    }
+
+    function setVideoKeyframeOrderModeFromUI(mode) {
+        videoKeyframeMode = mode === 'sequential' ? 'sequential' : 'random';
+        localStorage.setItem(STORAGE_KEY_VIDEO_KEYFRAME_MODE, videoKeyframeMode);
+        updateVideoKeyframeSettingUI();
+        if (videoAsKeyframe && (videoToolsStatus === null || videoToolsStatus.available)) {
+            refreshViewsForVideoMode();
+        }
+    }
+
+    checkVideoTools();
 
     // Columns
     const columnRange = document.getElementById('settings-column-count');
@@ -3242,6 +3359,8 @@ document.addEventListener('DOMContentLoaded', () => {
             STORAGE_KEY_SEEKBAR_HOVER_PEEK,
             STORAGE_KEY_SEEKBAR_HOVER_AREA,
             STORAGE_KEY_ENABLE_INCLUDE,
+            STORAGE_KEY_VIDEO_KEYFRAME,
+            STORAGE_KEY_VIDEO_KEYFRAME_MODE,
             STORAGE_KEY_COLOR_MODE,
             STORAGE_KEY_CURSOR_TOOLTIP,
             STORAGE_KEY_GALLERY_CONFIG_FILES,
@@ -3254,6 +3373,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Reset internal variables
         enableInclude = false;
+        videoAsKeyframe = false;
+        videoKeyframeMode = 'random';
         enableCursorTooltip = false;
         isSeekbarHoverPeekEnabled = DEFAULT_SEEKBAR_HOVER_PEEK;
         seekbarHoverArea = DEFAULT_SEEKBAR_HOVER_AREA;
@@ -3915,7 +4036,11 @@ document.addEventListener('DOMContentLoaded', () => {
             thumbContainer.style.overflow = 'hidden';
             thumbContainer.style.position = 'relative';
 
-            const isVideo = typeof isVideoUrl === 'function' ? isVideoUrl(getUrlFromLocalPath(localPath)) : false;
+            const bookmarkUrl = getUrlFromLocalPath(localPath);
+            const mediaInfo = typeof resolveMediaDisplay === 'function'
+                ? resolveMediaDisplay(bookmarkUrl)
+                : { isVideo: typeof isVideoUrl === 'function' ? isVideoUrl(bookmarkUrl) : false, renderAsVideo: typeof isVideoUrl === 'function' ? isVideoUrl(bookmarkUrl) : false, src: bookmarkUrl };
+            const isVideo = mediaInfo.renderAsVideo;
             
             const fallbackIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             fallbackIcon.setAttribute('viewBox', '0 0 24 24');
@@ -3923,13 +4048,13 @@ document.addEventListener('DOMContentLoaded', () => {
             fallbackIcon.style.height = '24px';
             fallbackIcon.style.fill = 'rgba(255, 255, 255, 0.3)';
             fallbackIcon.style.transition = 'fill 0.2s';
-            fallbackIcon.innerHTML = isVideo 
+            fallbackIcon.innerHTML = mediaInfo.isVideo 
                 ? '<path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/>'
                 : '<path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/>';
             thumbContainer.appendChild(fallbackIcon);
 
             const mediaEl = document.createElement(isVideo ? 'video' : 'img');
-            mediaEl.src = getUrlFromLocalPath(localPath);
+            mediaEl.src = mediaInfo.src;
             mediaEl.loading = 'lazy';
             mediaEl.style.width = '100%';
             mediaEl.style.height = '100%';
@@ -4019,7 +4144,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const thumbContainer = document.createElement('div');
             thumbContainer.className = 'bookmark-card-thumb';
 
-            const isVideo = typeof isVideoUrl === 'function' ? isVideoUrl(getUrlFromLocalPath(localPath)) : false;
+            const bookmarkUrl = getUrlFromLocalPath(localPath);
+            const mediaInfo = typeof resolveMediaDisplay === 'function'
+                ? resolveMediaDisplay(bookmarkUrl)
+                : { isVideo: typeof isVideoUrl === 'function' ? isVideoUrl(bookmarkUrl) : false, renderAsVideo: typeof isVideoUrl === 'function' ? isVideoUrl(bookmarkUrl) : false, src: bookmarkUrl };
+            const isVideo = mediaInfo.renderAsVideo;
             
             const fallbackIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             fallbackIcon.setAttribute('viewBox', '0 0 24 24');
@@ -4030,13 +4159,13 @@ document.addEventListener('DOMContentLoaded', () => {
             fallbackIcon.style.inset = '0';
             fallbackIcon.style.margin = 'auto';
             fallbackIcon.style.transition = 'fill 0.2s';
-            fallbackIcon.innerHTML = isVideo 
+            fallbackIcon.innerHTML = mediaInfo.isVideo 
                 ? '<path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/>'
                 : '<path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/>';
             thumbContainer.appendChild(fallbackIcon);
 
             const mediaEl = document.createElement(isVideo ? 'video' : 'img');
-            mediaEl.src = getUrlFromLocalPath(localPath);
+            mediaEl.src = mediaInfo.src;
             mediaEl.loading = 'lazy';
             
             if (isVideo) {

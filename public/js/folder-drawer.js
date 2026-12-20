@@ -409,11 +409,14 @@ const FolderDrawer = (() => {
             const thumbBox = document.createElement('div');
             thumbBox.className = 'folder-drawer-thumb-box';
 
-            const isVideo = (typeof isVideoUrl === 'function') ? isVideoUrl(folder.firstImageUrl) : false;
+            const mediaInfo = (typeof resolveMediaDisplay === 'function')
+                ? resolveMediaDisplay(folder.firstImageUrl)
+                : { isVideo: (typeof isVideoUrl === 'function') ? isVideoUrl(folder.firstImageUrl) : false, renderAsVideo: (typeof isVideoUrl === 'function') ? isVideoUrl(folder.firstImageUrl) : false, src: folder.firstImageUrl };
+            const isVideo = mediaInfo.renderAsVideo;
 
             // サムネイルメディア
             const mediaEl = document.createElement(isVideo ? 'video' : 'img');
-            mediaEl.src = folder.firstImageUrl;
+            mediaEl.src = mediaInfo.src;
             mediaEl.loading = 'lazy';
             mediaEl.className = 'folder-drawer-thumb';
 
@@ -421,7 +424,9 @@ const FolderDrawer = (() => {
                 mediaEl.muted = true;
                 mediaEl.preload = 'metadata';
                 mediaEl.playsInline = true;
+            }
 
+            if (mediaInfo.isVideo) {
                 const videoBadge = document.createElement('div');
                 videoBadge.className = 'folder-drawer-video-badge';
                 videoBadge.innerHTML = '<svg viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>';
@@ -520,6 +525,7 @@ const FolderDrawer = (() => {
         init,
         setImages,
         setActiveImage,
+        refresh: renderList,
         open,
         close,
         toggle,

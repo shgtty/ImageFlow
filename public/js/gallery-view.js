@@ -159,7 +159,11 @@ const GalleryView = (() => {
             wrapper.className = 'image-wrapper';
             wrapper.dataset.index = activeIndex;
 
-            const isVideo = typeof isVideoUrl === 'function' ? isVideoUrl(allImagesUrls[activeIndex]) : false;
+            const mediaUrl = allImagesUrls[activeIndex];
+            const mediaInfo = typeof resolveMediaDisplay === 'function'
+                ? resolveMediaDisplay(mediaUrl)
+                : { isVideo: typeof isVideoUrl === 'function' ? isVideoUrl(mediaUrl) : false, renderAsVideo: typeof isVideoUrl === 'function' ? isVideoUrl(mediaUrl) : false, src: mediaUrl };
+            const isVideo = mediaInfo.renderAsVideo;
             const img = document.createElement(isVideo ? 'video' : 'img');
             img.dataset.index = activeIndex;
             if (isVideo) {
@@ -189,7 +193,7 @@ const GalleryView = (() => {
             wrapper.appendChild(img);
 
             if (typeof window.createBookmarkButton === 'function') {
-                const btn = window.createBookmarkButton(allImagesUrls[activeIndex]);
+                const btn = window.createBookmarkButton(mediaUrl);
                 wrapper.appendChild(btn);
             }
 
@@ -218,9 +222,9 @@ const GalleryView = (() => {
                 };
             }
 
-            img.src = allImagesUrls[activeIndex];
+            img.src = mediaInfo.src;
             if (!isVideo) {
-                img.alt = typeof getFilename === 'function' ? getFilename(allImagesUrls[activeIndex]) : 'Image ' + (activeIndex + 1);
+                img.alt = typeof getFilename === 'function' ? getFilename(mediaUrl) : 'Image ' + (activeIndex + 1);
             }
             
             tempIndex++;
@@ -298,7 +302,7 @@ const GalleryView = (() => {
                 if (!isActive) return;
 
                 const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-                if (currentIndex < allImagesUrls.length && pendingImages < BATCH_SIZE && window.scrollY >= maxScroll - 2000) {
+                if (allImagesUrls.length > 0 && pendingImages < BATCH_SIZE && window.scrollY >= maxScroll - 2000) {
                     renderNextBatch(BATCH_SIZE);
                 }
             });
@@ -356,7 +360,7 @@ const GalleryView = (() => {
             window.scrollBy({ top: scrollAmount, left: 0, behavior: 'instant' });
         }
 
-        if (currentIndex < allImagesUrls.length && pendingImages < BATCH_SIZE && currentScrollY >= maxScroll - 2000) {
+        if (allImagesUrls.length > 0 && pendingImages < BATCH_SIZE && currentScrollY >= maxScroll - 2000) {
             renderNextBatch(BATCH_SIZE);
         }
 
@@ -365,44 +369,10 @@ const GalleryView = (() => {
             saveSpeed();
             updateSpeedIndicator();
         } else if (allImagesUrls.length > 0 && pendingImages === 0 && currentScrollY >= maxScroll - 1 && scrollSpeed > 0) {
-            // Check if we hit the end of all galleries (in folder-random mode, currentIndex never reaches the end smoothly due to wrap around, but if maxScroll reached it will trigger reload)
-            const mode = localStorage.getItem('imageflow_display_mode') || 'gallery';
-            const currentSort = mode === 'dual' ? localStorage.getItem('imageflow_dual_sort') : localStorage.getItem('imageflow_gallery_sort');
-            const folderRandom = currentSort === 'folder-random';
-            
-            if (!folderRandom && currentIndex >= allImagesUrls.length) {
-                // Actually hit the end
-            } else if (!folderRandom) {
-                return // Not reached end yet
-            }
-            
-            // Loop reload logic
-            if (maxScroll <= 0) {
-                if (endDelayStartTime === 0) {
-                    endDelayStartTime = performance.now();
-                } else if (performance.now() - endDelayStartTime > 3000) {
-                    endDelayStartTime = 0;
-                    isScrolling = false;
-                    if (currentOptions.onEnd) {
-                        currentOptions.onEnd();
-                    }
-                    return;
-                }
-                
-                requestAnimationFrame(autoScroll);
-                return;
-            }
-            
-            // Loop reload
-            endDelayStartTime = 0;
-            isScrolling = false;
-            if (currentOptions.onEnd) {
-                currentOptions.onEnd();
-            }
-            return;
-        } else {
-            endDelayStartTime = 0;
+            // リロードや先頭へのリセットは行わず、次のバッチを続けて表示する
+            renderNextBatch(BATCH_SIZE);
         }
+        endDelayStartTime = 0;
 
         if (scrollSpeed !== 0) {
             requestAnimationFrame(autoScroll);

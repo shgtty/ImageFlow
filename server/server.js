@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
 const { isPathInside, getResolvedPath } = require('./utils');
+const { extractKeyframeFromFile, extractKeyframeFromBuffer, checkVideoToolsAvailability, normalizeKeyframeMode } = require('./video-frame');
 
 const zipCache = new Map();
 const MAX_CACHE_SIZE = 100;
@@ -872,6 +873,167 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    function isPathAllowedForMedia(resolvedPath) {
+        const allowedPaths = getAllowedPaths();
+        let isAllowed = allowedPaths.some(allowed => isPathInside(allowed, resolvedPath));
+
+        // ⚡ Bolt Optimization: Cache bookmarks to avoid synchronous fs.readFileSync blocking event loop on every /image request
+        if (!isAllowed) {
+            try {
+                if (fs.existsSync(BOOKMARKS_FILE)) {
+                    const stats = fs.statSync(BOOKMARKS_FILE);
+                    if (bookmarksCache.mtime !== stats.mtimeMs) {
+                        const csvContent = fs.readFileSync(BOOKMARKS_FILE, 'utf-8');
+                        bookmarksCache.paths = parseCSV(csvContent).map(rowToPath).filter(Boolean);
+
+                        // ⚡ Bolt Optimization: Pre-calculate resolved paths and store them in a Set for O(1) lookups
+                        bookmarksCache.resolvedPathsSet = new Set(bookmarksCache.paths.map(bookmarkPath => {
+                            const bPath = bookmarkPath.includes('|') ? bookmarkPath.split('|')[0] : bookmarkPath;
+                            return getResolvedPath(bPath);
+                        }));
+                        bookmarksCache.mtime = stats.mtimeMs;
+                    }
+                    // ⚡ Bolt Optimization: O(1) Set lookup instead of O(N) array iteration with repeated path.resolve calls
+                    isAllowed = bookmarksCache.resolvedPathsSet.has(resolvedPath);
+                }
+            } catch (e) {
+                console.error('Error checking allowed path in bookmarks:', e);
+            }
+        }
+
+        return isAllowed;
+    }
+
+    if (reqUrl.pathname === '/api/video-tools') {
+        checkVideoToolsAvailability()
+            .then((status) => {
+                res.writeHead(200, {
+                    'Content-Type': 'application/json',
+                    'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+                    'Pragma': 'no-cache',
+                    'Expires': '0'
+                });
+                res.end(JSON.stringify(status));
+            })
+            .catch(() => {
+                res.writeHead(200, {
+                    'Content-Type': 'application/json',
+                    'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+                    'Pragma': 'no-cache',
+                    'Expires': '0'
+                });
+                res.end(JSON.stringify({ available: false, ffmpeg: false, ffprobe: false }));
+            });
+        return;
+    }
+
+    if (reqUrl.pathname === '/video-frame') {
+        const imgPath = reqUrl.searchParams.get('path');
+        if (!imgPath) {
+            res.writeHead(404);
+            res.end('Video not found');
+            return;
+        }
+
+        const isZipEntry = imgPath.includes('|');
+        const [basePath, entryName] = isZipEntry ? imgPath.split('|') : [imgPath, null];
+        const resolvedPath = getResolvedPath(basePath);
+
+        if (!isPathAllowedForMedia(resolvedPath)) {
+            res.writeHead(403);
+            res.end('Access denied');
+            return;
+        }
+
+        const actualExt = isZipEntry ? path.extname(entryName).toLowerCase() : path.extname(resolvedPath).toLowerCase();
+        if (actualExt !== '.mp4') {
+            res.writeHead(403);
+            res.end('Access denied');
+            return;
+        }
+
+        const headers = {
+            'Content-Type': 'image/jpeg',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+        };
+
+        const keyframeMode = normalizeKeyframeMode(reqUrl.searchParams.get('mode'));
+
+        if (isZipEntry) {
+            fs.promises.stat(resolvedPath)
+                .then(stats => {
+                    const zip = getZipInstance(resolvedPath, stats.mtimeMs);
+                    zip.readFileAsync(entryName, async (data, err) => {
+                        if (err || !data) {
+                            if (err) console.error('Error extracting video from zip:', err);
+                            if (!res.headersSent) {
+                                res.writeHead(404);
+                                res.end('Video not found');
+                            }
+                            return;
+                        }
+                        try {
+                            const frameBuffer = await extractKeyframeFromBuffer(data, `${resolvedPath}|${entryName}`, stats.mtimeMs, keyframeMode);
+                            if (!res.headersSent) {
+                                res.writeHead(200, {
+                                    ...headers,
+                                    'Content-Length': frameBuffer.length
+                                });
+                                res.end(frameBuffer);
+                            }
+                        } catch (extractErr) {
+                            console.error('Error extracting keyframe from zip video:', extractErr.message);
+                            if (!res.headersSent) {
+                                res.writeHead(500);
+                                res.end('Failed to extract video keyframe');
+                            }
+                        }
+                    });
+                })
+                .catch(() => {
+                    if (!res.headersSent) {
+                        res.writeHead(404);
+                        res.end('Video not found');
+                    }
+                });
+            return;
+        } else {
+            fs.promises.stat(resolvedPath)
+                .then(async (stats) => {
+                    if (!stats.isFile()) {
+                        res.writeHead(404);
+                        res.end('Video not found');
+                        return;
+                    }
+                    try {
+                        const frameBuffer = await extractKeyframeFromFile(resolvedPath, resolvedPath, stats.mtimeMs, keyframeMode);
+                        if (!res.headersSent) {
+                            res.writeHead(200, {
+                                ...headers,
+                                'Content-Length': frameBuffer.length
+                            });
+                            res.end(frameBuffer);
+                        }
+                    } catch (extractErr) {
+                        console.error('Error extracting keyframe from video:', extractErr.message);
+                        if (!res.headersSent) {
+                            res.writeHead(500);
+                            res.end('Failed to extract video keyframe');
+                        }
+                    }
+                })
+                .catch(() => {
+                    if (!res.headersSent) {
+                        res.writeHead(404);
+                        res.end('Video not found');
+                    }
+                });
+            return;
+        }
+    }
+
     if (reqUrl.pathname === '/image') {
         const imgPath = reqUrl.searchParams.get('path');
         
@@ -882,32 +1044,7 @@ const server = http.createServer((req, res) => {
 
             // Path Traversal check
             const resolvedPath = getResolvedPath(basePath);
-            const allowedPaths = getAllowedPaths();
-            let isAllowed = allowedPaths.some(allowed => isPathInside(allowed, resolvedPath));
-
-            // ⚡ Bolt Optimization: Cache bookmarks to avoid synchronous fs.readFileSync blocking event loop on every /image request
-            if (!isAllowed) {
-                try {
-                    if (fs.existsSync(BOOKMARKS_FILE)) {
-                        const stats = fs.statSync(BOOKMARKS_FILE);
-                        if (bookmarksCache.mtime !== stats.mtimeMs) {
-                            const csvContent = fs.readFileSync(BOOKMARKS_FILE, 'utf-8');
-                            bookmarksCache.paths = parseCSV(csvContent).map(rowToPath).filter(Boolean);
-
-                            // ⚡ Bolt Optimization: Pre-calculate resolved paths and store them in a Set for O(1) lookups
-                            bookmarksCache.resolvedPathsSet = new Set(bookmarksCache.paths.map(bookmarkPath => {
-                                const bPath = bookmarkPath.includes('|') ? bookmarkPath.split('|')[0] : bookmarkPath;
-                                return getResolvedPath(bPath);
-                            }));
-                            bookmarksCache.mtime = stats.mtimeMs;
-                        }
-                        // ⚡ Bolt Optimization: O(1) Set lookup instead of O(N) array iteration with repeated path.resolve calls
-                        isAllowed = bookmarksCache.resolvedPathsSet.has(resolvedPath);
-                    }
-                } catch (e) {
-                    console.error('Error checking allowed path in bookmarks:', e);
-                }
-            }
+            const isAllowed = isPathAllowedForMedia(resolvedPath);
 
             if (!isAllowed) {
                 res.writeHead(403);

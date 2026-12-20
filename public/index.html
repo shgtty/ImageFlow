@@ -1956,6 +1956,31 @@
                     </label>
                 </div>
 
+                <!-- 動画をキーフレーム画像で表示 -->
+                <div class="settings-row">
+                    <div>
+                        <div class="settings-label">動画をキーフレーム画像で表示</div>
+                        <div class="settings-desc">.mp4 動画を再生せず、キーフレームから抽出した静止画として表示します。</div>
+                        <div id="settings-video-keyframe-warning" class="settings-desc" style="color: #e74c3c; margin-top: 4px; display: none;"></div>
+                    </div>
+                    <label class="settings-toggle" id="settings-video-keyframe-toggle">
+                        <input type="checkbox" role="switch" id="settings-video-keyframe" aria-label="動画をキーフレーム画像で表示">
+                        <span class="settings-slider"></span>
+                    </label>
+                </div>
+
+                <!-- キーフレーム表示順 -->
+                <div class="settings-row">
+                    <div>
+                        <div class="settings-label">キーフレーム表示順</div>
+                        <div class="settings-desc">キーフレーム画像表示時の抽出順序を選択します。</div>
+                    </div>
+                    <select id="settings-video-keyframe-mode" class="settings-select" aria-label="キーフレーム表示順">
+                        <option value="random">ランダム</option>
+                        <option value="sequential">順番（先頭からループ）</option>
+                    </select>
+                </div>
+
                 <!-- ギャラリービュー列数 -->
                 <div class="settings-row">
                     <div>
