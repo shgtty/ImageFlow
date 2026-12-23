@@ -157,6 +157,108 @@
             /* フェードイン用: クラス追加で表示 */
         }
 
+        /* デュアルビュー ページ切り替えクロスフェード (ケンバーンズ有効時) */
+        .dual-page-container {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+            gap: 0;
+            padding: 0;
+            box-sizing: border-box;
+            background-color: #000;
+            opacity: 1;
+            transition: opacity 2s ease;
+        }
+
+        .dual-page-container.dual-page-entering {
+            opacity: 0;
+            z-index: 2;
+        }
+
+        .dual-page-container.dual-page-active {
+            opacity: 1;
+            z-index: 2;
+        }
+
+        .dual-page-container.dual-page-leaving {
+            opacity: 0;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* ギャラリー ケンバーンズ効果 (Ken Burns Effect) */
+        #gallery.ken-burns-enabled {
+            --kb-s: 0.15;
+            --kb-speed-factor: 1;
+        }
+
+        #gallery.ken-burns-enabled .image-wrapper.ken-burns-img-wrapper {
+            overflow: hidden;
+        }
+
+        #gallery.ken-burns-enabled .image-wrapper.ken-burns-img-wrapper img {
+            will-change: transform;
+            transform-origin: center center;
+            animation-name: ken-burns-0;
+            animation-timing-function: ease-in-out;
+            animation-iteration-count: infinite;
+            animation-direction: alternate;
+            animation-duration: calc(var(--kb-duration, 16s) * var(--kb-speed-factor, 1));
+            animation-delay: var(--kb-delay, 0s);
+        }
+
+        #gallery.ken-burns-enabled .image-wrapper.ken-burns-img-wrapper img.kb-preset-1 {
+            animation-name: ken-burns-1;
+        }
+
+        #gallery.ken-burns-enabled .image-wrapper.ken-burns-img-wrapper img.kb-preset-2 {
+            animation-name: ken-burns-2;
+        }
+
+        #gallery.ken-burns-enabled .image-wrapper.ken-burns-img-wrapper img.kb-preset-3 {
+            animation-name: ken-burns-3;
+        }
+
+        @keyframes ken-burns-0 {
+            0% {
+                transform: translate3d(0, 0, 0) scale(1.02);
+            }
+            100% {
+                transform: translate3d(calc(var(--kb-s) * -42%), calc(var(--kb-s) * -42%), 0) scale(calc(1 + var(--kb-s)));
+            }
+        }
+
+        @keyframes ken-burns-1 {
+            0% {
+                transform: translate3d(calc(var(--kb-s) * -42%), calc(var(--kb-s) * -42%), 0) scale(calc(1 + var(--kb-s)));
+            }
+            100% {
+                transform: translate3d(0, 0, 0) scale(1.02);
+            }
+        }
+
+        @keyframes ken-burns-2 {
+            0% {
+                transform: translate3d(0, 0, 0) scale(1.02);
+            }
+            100% {
+                transform: translate3d(calc(var(--kb-s) * 42%), calc(var(--kb-s) * -42%), 0) scale(calc(1 + var(--kb-s)));
+            }
+        }
+
+        @keyframes ken-burns-3 {
+            0% {
+                transform: translate3d(calc(var(--kb-s) * 42%), calc(var(--kb-s) * 42%), 0) scale(calc(1 + var(--kb-s)));
+            }
+            100% {
+                transform: translate3d(0, 0, 0) scale(1.02);
+            }
+        }
+
 
 
         #mode-overlay {
@@ -2002,6 +2104,30 @@
                     <div class="settings-range-container">
                         <input type="range" id="settings-scroll-speed" min="-10" max="10" step="0.5" class="settings-range" aria-label="自動スクロール速度">
                         <span id="settings-scroll-speed-value" class="settings-range-value">0.0</span>
+                    </div>
+                </div>
+
+                <!-- ケンバーンズ効果 -->
+                <div class="settings-row">
+                    <div>
+                        <div class="settings-label">ケンバーンズ効果 (E)</div>
+                        <div class="settings-desc">ギャラリー・デュアルビューの静止画にゆっくりとしたズーム・パンの動きを加えて映像的に表示します。</div>
+                    </div>
+                    <label class="settings-toggle">
+                        <input type="checkbox" role="switch" id="settings-gallery-ken-burns" aria-label="ケンバーンズ効果">
+                        <span class="settings-slider"></span>
+                    </label>
+                </div>
+
+                <!-- ケンバーンズ強度 -->
+                <div class="settings-row">
+                    <div>
+                        <div class="settings-label">ケンバーンズ強度</div>
+                        <div class="settings-desc">ズーム・パンの変化量と速さ (5%〜30%)。</div>
+                    </div>
+                    <div class="settings-range-container">
+                        <input type="range" id="settings-gallery-ken-burns-strength" min="5" max="30" step="1" class="settings-range" aria-label="ケンバーンズ強度">
+                        <span id="settings-gallery-ken-burns-strength-value" class="settings-range-value">15%</span>
                     </div>
                 </div>
 

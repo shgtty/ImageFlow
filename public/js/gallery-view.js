@@ -26,10 +26,66 @@ const GalleryView = (() => {
     let endDelayStartTime = 0;
     let lastFrameTime = 0;
     let accumulatedScroll = 0;
+    let isKenBurnsEnabled = false;
+    let kenBurnsStrength = 15; // percent (5 - 30)
 
     // Storage keys
     const STORAGE_KEY_SPEED = 'imageflow_scroll_speed';
     const STORAGE_KEY_COLUMNS = 'imageflow_column_count';
+    const STORAGE_KEY_KEN_BURNS = 'imageflow_gallery_ken_burns';
+    const STORAGE_KEY_KEN_BURNS_STRENGTH = 'imageflow_gallery_ken_burns_strength';
+    const DEFAULT_KEN_BURNS_STRENGTH = 15;
+
+    function clampKenBurnsStrength(value) {
+        const parsed = parseInt(value, 10);
+        if (isNaN(parsed)) return DEFAULT_KEN_BURNS_STRENGTH;
+        return Math.min(30, Math.max(5, parsed));
+    }
+
+    function calcKenBurnsSpeedFactor(strength) {
+        if (strength <= 15) {
+            // 5% => 1.40 (slower), 15% => 1.00 (standard)
+            return 1.4 - ((strength - 5) / 10) * 0.4;
+        }
+        // 15% => 1.00 (standard), 30% => 0.45 (faster)
+        return 1.0 - ((strength - 15) / 15) * 0.55;
+    }
+
+    function applyKenBurnsState() {
+        if (!galleryElement) return;
+        if (isKenBurnsEnabled) {
+            galleryElement.classList.add('ken-burns-enabled');
+        } else {
+            galleryElement.classList.remove('ken-burns-enabled');
+        }
+        if (galleryElement.style && typeof galleryElement.style.setProperty === 'function') {
+            galleryElement.style.setProperty('--kb-s', (kenBurnsStrength / 100).toFixed(3));
+            galleryElement.style.setProperty('--kb-speed-factor', calcKenBurnsSpeedFactor(kenBurnsStrength).toFixed(3));
+        }
+    }
+
+    function assignKenBurnsVariation(img, index) {
+        const preset = ((Math.abs(index) * 3) + Math.floor(Math.random() * 4)) % 4;
+        img.classList.add(`kb-preset-${preset}`);
+        const duration = 12 + Math.floor(Math.random() * 9); // 12s - 20s
+        const delay = -(Math.floor(Math.random() * 10)); // -0s to -9s so images start mid-motion
+        if (img.style && typeof img.style.setProperty === 'function') {
+            img.style.setProperty('--kb-duration', `${duration}s`);
+            img.style.setProperty('--kb-delay', `${delay}s`);
+        }
+    }
+
+    function setKenBurnsEnabled(enabled) {
+        isKenBurnsEnabled = !!enabled;
+        localStorage.setItem(STORAGE_KEY_KEN_BURNS, isKenBurnsEnabled ? 'true' : 'false');
+        applyKenBurnsState();
+    }
+
+    function setKenBurnsStrength(strength) {
+        kenBurnsStrength = clampKenBurnsStrength(strength);
+        localStorage.setItem(STORAGE_KEY_KEN_BURNS_STRENGTH, String(kenBurnsStrength));
+        applyKenBurnsState();
+    }
 
     function init() {
         galleryElement = document.getElementById('gallery');
@@ -41,6 +97,9 @@ const GalleryView = (() => {
         if (columnCount > 10) columnCount = 10;
 
         scrollSpeed = parseFloat(localStorage.getItem(STORAGE_KEY_SPEED)) || 0;
+        isKenBurnsEnabled = localStorage.getItem(STORAGE_KEY_KEN_BURNS) === 'true';
+        kenBurnsStrength = clampKenBurnsStrength(localStorage.getItem(STORAGE_KEY_KEN_BURNS_STRENGTH));
+        applyKenBurnsState();
     }
 
     let currentOptions = {};
@@ -164,8 +223,14 @@ const GalleryView = (() => {
                 ? resolveMediaDisplay(mediaUrl)
                 : { isVideo: typeof isVideoUrl === 'function' ? isVideoUrl(mediaUrl) : false, renderAsVideo: typeof isVideoUrl === 'function' ? isVideoUrl(mediaUrl) : false, src: mediaUrl };
             const isVideo = mediaInfo.renderAsVideo;
+            if (!isVideo) {
+                wrapper.classList.add('ken-burns-img-wrapper');
+            }
             const img = document.createElement(isVideo ? 'video' : 'img');
             img.dataset.index = activeIndex;
+            if (!isVideo) {
+                assignKenBurnsVariation(img, activeIndex);
+            }
             if (isVideo) {
                 img.muted = true;
                 img.autoplay = true;
@@ -603,10 +668,14 @@ const GalleryView = (() => {
         updateImagesAndReset,
         setDirection,
         toggleDirection,
+        setKenBurnsEnabled,
+        setKenBurnsStrength,
         get isActive() { return isActive; },
         get scrollSpeed() { return scrollSpeed; },
         get isPaused() { return isPaused; },
         get isRightToLeft() { return isRightToLeft; },
+        get isKenBurnsEnabled() { return isKenBurnsEnabled; },
+        get kenBurnsStrength() { return kenBurnsStrength; },
         // Used for mode transitions
         get currentIndex() {
             // ⚡ Bolt Optimization: Replace O(N) array allocation with a direct DOM query for wrappers

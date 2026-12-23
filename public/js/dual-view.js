@@ -309,16 +309,8 @@ const DualView = (() => {
         lastShownCount = pageInfo.count;
 
         const container = document.createElement('div');
-        container.style.display = 'flex';
-        container.style.justifyContent = 'center';
-        container.style.alignItems = 'center';
+        container.className = 'dual-page-container';
         container.style.flexDirection = isRightToLeft ? 'row-reverse' : 'row';
-        container.style.width = '100%';
-        container.style.height = '100%';
-        container.style.gap = '0';
-        container.style.padding = '0';
-        container.style.boxSizing = 'border-box';
-        container.style.backgroundColor = '#000';
 
         const maxWidth = lastShownCount === 1 ? '100%' : '50%';
         const loadPromises = [];
@@ -357,7 +349,19 @@ const DualView = (() => {
                 // width will be set after dims are loaded
 
                 const isVideo = mediaInfo.renderAsVideo;
+                if (!isVideo) {
+                    wrapper.classList.add('ken-burns-img-wrapper');
+                }
                 const img = document.createElement(isVideo ? 'video' : 'img');
+                if (!isVideo) {
+                    const preset = ((Math.abs(idx) * 3) + Math.floor(Math.random() * 4)) % 4;
+                    img.classList.add(`kb-preset-${preset}`);
+                    const duration = 12 + Math.floor(Math.random() * 9); // 12s - 20s
+                    if (img.style && typeof img.style.setProperty === 'function') {
+                        img.style.setProperty('--kb-duration', `${duration}s`);
+                        img.style.setProperty('--kb-delay', '0s');
+                    }
+                }
                 if (isVideo) {
                     img.muted = true;
                     img.autoplay = true;
@@ -436,8 +440,44 @@ const DualView = (() => {
 
         if (renderId !== currentRenderId || !isActive) return;
 
-        galleryElement.innerHTML = '';
-        galleryElement.appendChild(container);
+        const isKenBurnsOn = galleryElement.classList && galleryElement.classList.contains('ken-burns-enabled');
+        const prevContainers = galleryElement.querySelectorAll
+            ? Array.from(galleryElement.querySelectorAll('.dual-page-container'))
+            : [];
+        const prevActive = prevContainers.length > 0 ? prevContainers[prevContainers.length - 1] : null;
+
+        if (isKenBurnsOn && prevActive) {
+            // Remove any already-leaving pages immediately on rapid navigation
+            prevContainers.forEach((el) => {
+                if (el !== prevActive && el.parentNode === galleryElement) {
+                    galleryElement.removeChild(el);
+                }
+            });
+
+            prevActive.classList.remove('dual-page-entering', 'dual-page-active');
+            prevActive.classList.add('dual-page-leaving');
+
+            container.classList.add('dual-page-entering');
+            galleryElement.appendChild(container);
+
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    if (!isActive) return;
+                    container.classList.remove('dual-page-entering');
+                    container.classList.add('dual-page-active');
+                });
+            });
+
+            setTimeout(() => {
+                if (prevActive.parentNode === galleryElement) {
+                    galleryElement.removeChild(prevActive);
+                }
+            }, 2050);
+        } else {
+            galleryElement.innerHTML = '';
+            container.classList.add('dual-page-active');
+            galleryElement.appendChild(container);
+        }
         resetTimer();
 
         if (typeof window.updateCursorTooltipContent === 'function') {

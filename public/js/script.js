@@ -1488,6 +1488,28 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function toggleKenBurns() {
+        const currentEnabled = (typeof GalleryView !== 'undefined' && typeof GalleryView.isKenBurnsEnabled === 'boolean')
+            ? GalleryView.isKenBurnsEnabled
+            : localStorage.getItem('imageflow_gallery_ken_burns') === 'true';
+        const nextEnabled = !currentEnabled;
+
+        if (typeof GalleryView !== 'undefined' && typeof GalleryView.setKenBurnsEnabled === 'function') {
+            GalleryView.setKenBurnsEnabled(nextEnabled);
+        } else {
+            localStorage.setItem('imageflow_gallery_ken_burns', nextEnabled ? 'true' : 'false');
+        }
+
+        const kbCheckbox = document.getElementById('settings-gallery-ken-burns');
+        const kbStrengthRange = document.getElementById('settings-gallery-ken-burns-strength');
+        if (kbCheckbox) kbCheckbox.checked = nextEnabled;
+        if (kbStrengthRange) kbStrengthRange.disabled = !nextEnabled;
+
+        const stateText = nextEnabled ? '有効' : '無効';
+        const iconHtml = '<svg class="mode-icon" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>';
+        showModeOverlay('ケンバーンズ効果', stateText, 0, iconHtml);
+    }
+
     function toggleCursorTooltip() {
         enableCursorTooltip = !enableCursorTooltip;
         localStorage.setItem(STORAGE_KEY_CURSOR_TOOLTIP, enableCursorTooltip);
@@ -1724,6 +1746,22 @@ document.addEventListener('DOMContentLoaded', () => {
             const speed = parseFloat(localStorage.getItem('imageflow_scroll_speed')) || 0;
             speedRange.value = speed;
             speedValueText.textContent = speed.toFixed(1);
+        }
+
+        // Gallery Ken Burns
+        const kenBurnsCheckbox = document.getElementById('settings-gallery-ken-burns');
+        const kenBurnsStrengthRange = document.getElementById('settings-gallery-ken-burns-strength');
+        const kenBurnsStrengthValueText = document.getElementById('settings-gallery-ken-burns-strength-value');
+        const kenBurnsEnabled = localStorage.getItem('imageflow_gallery_ken_burns') === 'true';
+        const kenBurnsStrength = parseInt(localStorage.getItem('imageflow_gallery_ken_burns_strength'), 10);
+        const validKenBurnsStrength = isNaN(kenBurnsStrength) ? 15 : Math.min(30, Math.max(5, kenBurnsStrength));
+        if (kenBurnsCheckbox) {
+            kenBurnsCheckbox.checked = kenBurnsEnabled;
+        }
+        if (kenBurnsStrengthRange && kenBurnsStrengthValueText) {
+            kenBurnsStrengthRange.value = validKenBurnsStrength;
+            kenBurnsStrengthValueText.textContent = validKenBurnsStrength + '%';
+            kenBurnsStrengthRange.disabled = !kenBurnsEnabled;
         }
 
         // Dual Interval
@@ -2210,6 +2248,35 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     localStorage.setItem('imageflow_scroll_speed', speed);
                 }
+            }
+        });
+    }
+
+    // Gallery Ken Burns
+    const kenBurnsCheckbox = document.getElementById('settings-gallery-ken-burns');
+    const kenBurnsStrengthRange = document.getElementById('settings-gallery-ken-burns-strength');
+    const kenBurnsStrengthValueText = document.getElementById('settings-gallery-ken-burns-strength-value');
+    if (kenBurnsCheckbox) {
+        kenBurnsCheckbox.addEventListener('change', () => {
+            const enabled = kenBurnsCheckbox.checked;
+            if (kenBurnsStrengthRange) {
+                kenBurnsStrengthRange.disabled = !enabled;
+            }
+            if (typeof GalleryView !== 'undefined' && typeof GalleryView.setKenBurnsEnabled === 'function') {
+                GalleryView.setKenBurnsEnabled(enabled);
+            } else {
+                localStorage.setItem('imageflow_gallery_ken_burns', enabled ? 'true' : 'false');
+            }
+        });
+    }
+    if (kenBurnsStrengthRange && kenBurnsStrengthValueText) {
+        kenBurnsStrengthRange.addEventListener('input', () => {
+            const strength = parseInt(kenBurnsStrengthRange.value, 10);
+            kenBurnsStrengthValueText.textContent = strength + '%';
+            if (typeof GalleryView !== 'undefined' && typeof GalleryView.setKenBurnsStrength === 'function') {
+                GalleryView.setKenBurnsStrength(strength);
+            } else {
+                localStorage.setItem('imageflow_gallery_ken_burns_strength', String(strength));
             }
         });
     }
@@ -3131,6 +3198,8 @@ document.addEventListener('DOMContentLoaded', () => {
             toggleColorMode(e.shiftKey);
         } else if (e.key === 'i' || e.key === 'I') {
             toggleCursorTooltip();
+        } else if (e.key === 'e' || e.key === 'E') {
+            toggleKenBurns();
         } else if (e.key === 'f' || e.key === 'F') {
             toggleInclude();
         } else if (e.key === 'Enter') {
@@ -3367,7 +3436,9 @@ document.addEventListener('DOMContentLoaded', () => {
             STORAGE_KEY_DUAL_CONFIG_FILES,
             STORAGE_KEY_MOUSE_THRESHOLD,
             'imageflow_scroll_speed',
-            'imageflow_column_count'
+            'imageflow_column_count',
+            'imageflow_gallery_ken_burns',
+            'imageflow_gallery_ken_burns_strength'
         ];
         keysToRemove.forEach(key => localStorage.removeItem(key));
 
