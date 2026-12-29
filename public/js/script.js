@@ -1388,9 +1388,9 @@ document.addEventListener('DOMContentLoaded', () => {
                             targetIndex = newIdx;
                         }
                     } else if (currentSort === 'folder-random') {
-                        // フォルダ内ランダムへの遷移: 遷移元の画像があった「フォルダ」を維持するため、同じ画像のインデックスを探す
+                        // フォルダ内ランダムへの遷移: 遷移元の画像があった「フォルダ」を維持しつつ、シャッフルされた先頭から表示する
                         if (newIdx >= 0) {
-                            targetIndex = newIdx;
+                            targetIndex = getFolderBounds(newIdx, allImagesUrls).start;
                         } else {
                             const savedFolder = localStorage.getItem(mode === 'dual' ? STORAGE_KEY_DUAL_FOLDER_PATH : STORAGE_KEY_GALLERY_FOLDER_PATH);
                             let found = -1;
@@ -1865,7 +1865,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                     } else if (activeSort === 'folder-random') {
                         if (newIdx >= 0) {
-                            targetIndex = newIdx;
+                            targetIndex = getFolderBounds(newIdx, allImagesUrls).start;
                         } else {
                             const savedFolder = localStorage.getItem(mode === 'dual' ? STORAGE_KEY_DUAL_FOLDER_PATH : STORAGE_KEY_GALLERY_FOLDER_PATH);
                             let found = -1;
