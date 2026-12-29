@@ -477,7 +477,6 @@ const GalleryView = (() => {
             if (scrollSpeed !== 0) {
                 savedSpeedForPause = scrollSpeed;
                 scrollSpeed = 0;
-                saveSpeed(); // Note: Original script saves 0 to localStorage
                 isPaused = true;
                 updateSpeedIndicator();
             }
