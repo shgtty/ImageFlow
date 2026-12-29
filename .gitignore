@@ -92,3 +92,7 @@ Thumbs.db
 
 # Add
 *.lnk
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+/data/

@@ -4,6 +4,8 @@ const path = require('path');
 const AdmZip = require('adm-zip');
 const { isPathInside, getResolvedPath } = require('./utils');
 const { extractKeyframeFromFile, extractKeyframeFromBuffer, checkVideoToolsAvailability, normalizeKeyframeMode } = require('./video-frame');
+const db = require('./db');
+const scanner = require('./scanner');
 
 const zipCache = new Map();
 const MAX_CACHE_SIZE = 100;
@@ -12,6 +14,19 @@ const PORT = 8000;
 let initialArg = process.argv[2] || path.join(__dirname, '..', 'config', 'folders.txt');
 let CONFIG_FILES = [];
 let configDir = null;
+
+function getDefaultDbPath() {
+    if (configDir) {
+        return path.join(configDir, 'imageflow_index.sqlite3');
+    }
+    return path.join(__dirname, '..', 'data', 'imageflow_index.sqlite3');
+}
+
+function ensureDbInitialized(customPath = null) {
+    const targetPath = customPath || db.getDbPath() || getDefaultDbPath();
+    db.initDb(targetPath);
+    return targetPath;
+}
 
 function getStateFilePath(mode) {
     if (!configDir) return null;
@@ -573,6 +588,8 @@ const server = http.createServer((req, res) => {
                             }
 
                             loadFolders();
+                            ensureDbInitialized();
+                            scanner.scanRoots(cachedConfig.folders);
 
                             res.writeHead(200, { 'Content-Type': 'application/json' });
                             res.end(JSON.stringify({ success: true, files: validatedFiles, mode: targetMode, configFile: validatedFiles.join(', ') }));
@@ -785,10 +802,28 @@ const server = http.createServer((req, res) => {
 
         let allImages = [];
 
-        // ⚡ Bolt Optimization: Avoid memory overhead of Array.prototype.concat in loops by passing accumulator to getImagesFromPath
-        const allImagesRaw = [];
-        for (const target of folders) {
-            getImagesFromPath(target, allImagesRaw);
+        // Load file list from SQLite index when available; fall back to filesystem scan on cold start.
+        let allImagesRaw = [];
+        try {
+            ensureDbInitialized();
+            const dbPaths = db.queryMediaPaths({ rootPaths: folders });
+            if (dbPaths.length > 0) {
+                allImagesRaw = dbPaths;
+            } else {
+                for (const target of folders) {
+                    getImagesFromPath(target, allImagesRaw);
+                }
+                const scanStatus = scanner.getScanStatus();
+                if (folders.length > 0 && !scanStatus.scanning && scanStatus.lastCompletedAt === 0) {
+                    scanner.scanRoots(folders);
+                }
+            }
+        } catch (err) {
+            console.error('Error reading media paths from DB, falling back to filesystem scan:', err);
+            allImagesRaw = [];
+            for (const target of folders) {
+                getImagesFromPath(target, allImagesRaw);
+            }
         }
 
         // Apply filters directly to allImagesRaw in-place or pushing to allImages to avoid mapping
@@ -1271,17 +1306,44 @@ if (require.main === module) {
     loadFolders();
     loadIncludes();
     loadExcludes();
+    ensureDbInitialized();
+    const initialDbStats = db.getStats(cachedConfig.folders);
+    if (initialDbStats.mediaCount === 0) {
+        scanner.scanRoots(cachedConfig.folders);
+    } else {
+        setTimeout(() => {
+            scanner.scanRoots(cachedConfig.folders);
+        }, 2000).unref();
+    }
 
     // Watch for changes
     clearConfigWatchers();
     CONFIG_FILES.forEach(filePath => {
-        configWatchers.push(watchFile(filePath, loadFolders, path.basename(filePath)));
+        configWatchers.push(watchFile(filePath, () => {
+            loadFolders();
+            scanner.scanRoots(cachedConfig.folders);
+        }, path.basename(filePath)));
     });
     if (configWatchers.length > 0) {
         configWatcher = configWatchers[0];
     }
     watchFile(INCLUDE_FILE, loadIncludes, 'include.txt');
     watchFile(EXCLUDE_FILE, loadExcludes, 'exclude.txt');
+
+    const shutdown = (signal) => {
+        console.log(`\n[Server] Received ${signal}, closing database and shutting down...`);
+        clearConfigWatchers();
+        db.closeDb();
+        server.close(() => {
+            process.exit(0);
+        });
+        setTimeout(() => {
+            process.exit(0);
+        }, 3000).unref();
+    };
+
+    process.on('SIGINT', () => shutdown('SIGINT'));
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
 
     server.listen(PORT, () => {
         console.log(`=========================================`);
