@@ -1437,6 +1437,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function toggleFullscreen() {
+        if (typeof GalleryView !== 'undefined' && GalleryView.isActive && typeof GalleryView.captureScrollAnchor === 'function') {
+            GalleryView.captureScrollAnchor();
+        }
         if (!document.fullscreenElement) {
             document.documentElement.requestFullscreen().then(() => {
                 if (navigator.keyboard && navigator.keyboard.lock) {
@@ -3238,6 +3241,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } else if (e.key === 'Escape') {
             if (document.fullscreenElement) {
+                if (typeof GalleryView !== 'undefined' && GalleryView.isActive && typeof GalleryView.captureScrollAnchor === 'function') {
+                    GalleryView.captureScrollAnchor();
+                }
                 document.exitFullscreen();
             } else {
                 window.close();

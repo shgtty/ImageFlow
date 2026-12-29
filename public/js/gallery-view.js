@@ -28,6 +28,10 @@ const GalleryView = (() => {
     let accumulatedScroll = 0;
     let isKenBurnsEnabled = false;
     let kenBurnsStrength = 15; // percent (5 - 30)
+    let scrollAnchor = null; // { item, ratio, atTop }
+    let lastViewportWidth = 0;
+    let lastViewportHeight = 0;
+    let isAdjustingScroll = false;
 
     // Storage keys
     const STORAGE_KEY_SPEED = 'imageflow_scroll_speed';
@@ -124,11 +128,19 @@ const GalleryView = (() => {
 
         renderInitial();
 
+        lastViewportWidth = window.innerWidth;
+        lastViewportHeight = window.innerHeight;
+        scrollAnchor = null;
+
         if (scrollSpeed !== 0) {
             startAutoScroll();
         }
 
         window.addEventListener('scroll', handleManualScroll, { passive: true });
+        window.addEventListener('resize', handleResize, { passive: true });
+        if (typeof document.addEventListener === 'function') {
+            document.addEventListener('fullscreenchange', handleFullscreenChange);
+        }
     }
 
     function updateImagesAndReset(imageUrls, startIndex = 0, options = {}) {
@@ -136,6 +148,9 @@ const GalleryView = (() => {
         currentIndex = startIndex;
         currentStartIndex = startIndex;
         pendingImages = 0;
+        scrollAnchor = null;
+        lastViewportWidth = window.innerWidth;
+        lastViewportHeight = window.innerHeight;
         if (options) currentOptions = Object.assign(currentOptions, options);
 
         renderInitial();
@@ -150,6 +165,14 @@ const GalleryView = (() => {
 
         stopAutoScroll();
         window.removeEventListener('scroll', handleManualScroll);
+        window.removeEventListener('resize', handleResize);
+        if (typeof document.removeEventListener === 'function') {
+            document.removeEventListener('fullscreenchange', handleFullscreenChange);
+        }
+        scrollAnchor = null;
+        lastViewportWidth = 0;
+        lastViewportHeight = 0;
+        isAdjustingScroll = false;
 
         // Clear gallery
         galleryElement.innerHTML = '';
@@ -161,6 +184,7 @@ const GalleryView = (() => {
 
     function renderInitial() {
         currentRenderId++;
+        scrollAnchor = null;
         galleryElement.innerHTML = '';
         columns = [];
         if (typeof window.updateCursorTooltipContent === 'function') {
@@ -353,6 +377,130 @@ const GalleryView = (() => {
         currentIndex = tempIndex;
     }
 
+    function findCenterAnchorItem() {
+        if (!galleryElement || columns.length === 0) return null;
+
+        const viewportMiddle = window.innerHeight / 2;
+        let closestImg = null;
+        let minDistance = Infinity;
+
+        for (let c = 0; c < columns.length; c++) {
+            const wrappers = columns[c].children;
+            if (!wrappers || wrappers.length === 0) continue;
+
+            let low = 0;
+            let high = wrappers.length - 1;
+
+            while (low <= high) {
+                const mid = (low + high) >> 1;
+                const img = wrappers[mid];
+                const rect = img.getBoundingClientRect();
+                const distance = Math.abs((rect.top + rect.bottom) / 2 - viewportMiddle);
+
+                if (distance < minDistance) {
+                    minDistance = distance;
+                    closestImg = img;
+                }
+
+                if (rect.top > viewportMiddle) {
+                    high = mid - 1;
+                } else if (rect.bottom < viewportMiddle) {
+                    low = mid + 1;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        return closestImg;
+    }
+
+    function captureScrollAnchor(force = false) {
+        if (!isActive || isAdjustingScroll) return;
+        if (!galleryElement || columns.length === 0) return;
+
+        // ビューポートサイズが変わっている最中は古い位置を壊さないよう上書きしない
+        if (!force && lastViewportWidth && lastViewportHeight &&
+            (window.innerWidth !== lastViewportWidth || window.innerHeight !== lastViewportHeight)) {
+            return;
+        }
+
+        if (window.scrollY <= 1) {
+            scrollAnchor = { item: null, ratio: 0, atTop: true };
+            lastViewportWidth = window.innerWidth;
+            lastViewportHeight = window.innerHeight;
+            return;
+        }
+
+        const anchorItem = findCenterAnchorItem();
+        if (!anchorItem || typeof anchorItem.getBoundingClientRect !== 'function') return;
+
+        const rect = anchorItem.getBoundingClientRect();
+        if (rect.height <= 0) return;
+
+        const viewCenterY = window.innerHeight / 2;
+        const ratio = (viewCenterY - rect.top) / rect.height;
+        scrollAnchor = { item: anchorItem, ratio, atTop: false };
+        lastViewportWidth = window.innerWidth;
+        lastViewportHeight = window.innerHeight;
+    }
+
+    function restoreScrollAnchor() {
+        if (!isActive || !scrollAnchor) {
+            lastViewportWidth = window.innerWidth;
+            lastViewportHeight = window.innerHeight;
+            return;
+        }
+
+        lastViewportWidth = window.innerWidth;
+        lastViewportHeight = window.innerHeight;
+
+        if (scrollAnchor.atTop || !scrollAnchor.item) return;
+        if (galleryElement && typeof galleryElement.contains === 'function' && !galleryElement.contains(scrollAnchor.item)) {
+            scrollAnchor = null;
+            return;
+        }
+        if (typeof scrollAnchor.item.getBoundingClientRect !== 'function') return;
+
+        const rect = scrollAnchor.item.getBoundingClientRect();
+        if (rect.height <= 0) return;
+
+        const viewCenterY = window.innerHeight / 2;
+        const anchorCurrentY = rect.top + rect.height * scrollAnchor.ratio;
+        const diffY = anchorCurrentY - viewCenterY;
+
+        if (Math.abs(diffY) >= 0.5) {
+            isAdjustingScroll = true;
+            window.scrollBy({ top: diffY, left: 0, behavior: 'instant' });
+            isAdjustingScroll = false;
+        }
+    }
+
+    function scheduleScrollAnchorRestore() {
+        if (!isActive) return;
+        restoreScrollAnchor();
+        requestAnimationFrame(() => {
+            if (!isActive) return;
+            restoreScrollAnchor();
+            requestAnimationFrame(() => {
+                if (!isActive) return;
+                restoreScrollAnchor();
+            });
+        });
+    }
+
+    function handleResize() {
+        if (!isActive) return;
+        if (window.innerWidth !== lastViewportWidth || window.innerHeight !== lastViewportHeight) {
+            scheduleScrollAnchorRestore();
+        }
+    }
+
+    function handleFullscreenChange() {
+        if (!isActive) return;
+        scheduleScrollAnchorRestore();
+    }
+
     let isManualScrollPending = false;
 
     function handleManualScroll() {
@@ -365,6 +513,10 @@ const GalleryView = (() => {
             requestAnimationFrame(() => {
                 isManualScrollPending = false;
                 if (!isActive) return;
+
+                if (!isAdjustingScroll) {
+                    captureScrollAnchor();
+                }
 
                 const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
                 if (allImagesUrls.length > 0 && pendingImages < BATCH_SIZE && window.scrollY >= maxScroll - 2000) {
@@ -570,8 +722,11 @@ const GalleryView = (() => {
             const newAnchorRect = anchorItem.getBoundingClientRect();
             const newAnchorCenterY = newAnchorRect.top + newAnchorRect.height / 2;
             const diffY = newAnchorCenterY - anchorOldCenterY;
+            isAdjustingScroll = true;
             window.scrollBy({ top: diffY, left: 0, behavior: 'instant' });
+            isAdjustingScroll = false;
         }
+        captureScrollAnchor(true);
 
         // 4. LAST, INVERT, PLAY: アニメーションの実行
         // ⚡ Bolt Optimization: Batch DOM reads (getBoundingClientRect) before applying animations (writes) to eliminate synchronous Layout Thrashing
@@ -669,6 +824,8 @@ const GalleryView = (() => {
         toggleDirection,
         setKenBurnsEnabled,
         setKenBurnsStrength,
+        captureScrollAnchor,
+        restoreScrollAnchor,
         get isActive() { return isActive; },
         get scrollSpeed() { return scrollSpeed; },
         get isPaused() { return isPaused; },
