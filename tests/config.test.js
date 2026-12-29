@@ -34,7 +34,10 @@ test('loadFolders configuration parsing', async (t) => {
 
         assert.strictEqual(writeMock.mock.callCount(), 1, 'writeFileSync should be called once');
         assert.strictEqual(writeMock.mock.calls[0].arguments[0], mockConfigPath);
-        assert.ok(writeMock.mock.calls[0].arguments[1].includes('#'), 'Default content should be written');
+        const writtenContent = writeMock.mock.calls[0].arguments[1];
+        assert.ok(writtenContent.includes('#'), 'Default content should be written');
+        const activeLines = writtenContent.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+        assert.deepStrictEqual(activeLines, [], 'Default folders.txt should not include active scan paths like C:\\');
     });
 
     await t.test('parses folders correctly: trims, ignores comments and empty lines', (t) => {

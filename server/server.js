@@ -222,7 +222,7 @@ function loadFolders() {
         for (const filePath of CONFIG_FILES) {
             if (!fs.existsSync(filePath)) {
                 if (path.basename(filePath) === 'folders.txt' || CONFIG_FILES.length === 1) {
-                    const defaultFoldersText = `# 画像を読み込みたいフォルダのフルパスを1行ずつ記述してください。サブフォルダも自動的に検索されます。\n# 先頭が「#」で始まる行はコメントとして無視されます。\n\n# 例:\n# C:\\Users\\Public\\Pictures\n# D:\\Photos\\Vacation\nC:\\\n`;
+                    const defaultFoldersText = `# 画像を読み込みたいフォルダのフルパスを1行ずつ記述してください。サブフォルダも自動的に検索されます。\n# 先頭が「#」で始まる行はコメントとして無視されます。\n\n# 例:\n# C:\\Users\\Public\\Pictures\n# D:\\Photos\\Vacation\n`;
                     fs.writeFileSync(filePath, defaultFoldersText, 'utf-8');
                 } else {
                     continue;
