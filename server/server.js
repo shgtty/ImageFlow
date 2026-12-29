@@ -466,9 +466,6 @@ const server = http.createServer((req, res) => {
     res.setHeader('X-XSS-Protection', '1; mode=block');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
-    // CORS headers just in case
-    res.setHeader('Access-Control-Allow-Origin', '*');
-
     const reqUrl = new URL(req.url, `http://${req.headers.host}`);
     const rawPathname = req.url.split('?')[0];
 
@@ -476,6 +473,22 @@ const server = http.createServer((req, res) => {
         res.writeHead(204);
         res.end();
         return;
+    }
+
+    // Block cross-origin POST requests (CSRF protection)
+    if (req.method === 'POST' && req.headers.origin) {
+        let isSameOrigin = false;
+        try {
+            const originUrl = new URL(req.headers.origin);
+            isSameOrigin = originUrl.host === req.headers.host;
+        } catch (e) {
+            isSameOrigin = false;
+        }
+        if (!isSameOrigin) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Forbidden' }));
+            return;
+        }
     }
 
     if (reqUrl.pathname === '/api/config-files') {
