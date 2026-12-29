@@ -287,12 +287,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     updateSortIcon();
 
                     try {
-                        const res = await fetch(`/api/images?sort=folder-random&enableInclude=${enableInclude}`);
+                        const res = await fetch(`/api/images?sort=folder-random&enableInclude=${enableInclude}&compact=1`);
                         if (!res.ok) throw new Error('Failed to fetch folder-random images');
                         const data = await res.json();
 
                         currentConfigFile = data.configFile || '';
-                        allImagesUrls = data.images || [];
+                        allImagesUrls = expandCompactImages(data);
                         updateFolderDrawer();
 
                         if (allImagesUrls.length === 0) {
@@ -351,6 +351,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
         });
+    }
+
+    function expandCompactImages(data) {
+        if (!data || !data.compact || !Array.isArray(data.folders) || !Array.isArray(data.items)) {
+            return (data && Array.isArray(data.images)) ? data.images : [];
+        }
+        const encodedPrefixes = new Array(data.folders.length);
+        for (let i = 0; i < data.folders.length; i++) {
+            encodedPrefixes[i] = '/image?path=' + encodeURIComponent(data.folders[i]);
+        }
+        const items = data.items;
+        const urls = new Array(items.length);
+        for (let i = 0; i < items.length; i++) {
+            const entry = items[i];
+            urls[i] = encodedPrefixes[entry[0]] + encodeURIComponent(entry[1]);
+        }
+        return urls;
     }
 
     function updateFolderDrawer() {
@@ -521,7 +538,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         try {
-            const response = await fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}`);
+            const response = await fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}&compact=1`);
             if (!response.ok) throw new Error(`Server status: ${response.status}`);
             const data = await response.json();
             currentConfigFile = data.configFile || '';
@@ -548,7 +565,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            allImagesUrls = data.images;
+            allImagesUrls = expandCompactImages(data);
             updateFolderDrawer();
             // Calculate targetIndex first so we know where we start
             let targetIndex = 0;
@@ -1016,11 +1033,11 @@ document.addEventListener('DOMContentLoaded', () => {
                         currentImgUrl = allImagesUrls[GalleryView.currentIndex];
                     }
                     
-                    fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}`)
+                    fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}&compact=1`)
                         .then(r => r.json())
                         .then(data => {
                             currentConfigFile = data.configFile || '';
-                            allImagesUrls = data.images || [];
+                            allImagesUrls = expandCompactImages(data);
                             updateFolderDrawer();
                             const total = data.totalFound !== undefined ? data.totalFound : allImagesUrls.length;
                             
@@ -1199,9 +1216,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const switchedConfig = await ensureConfigFileForMode('dual');
 
             if (switchedConfig || gallerySortMode !== dualSortMode) {
-                fetch(`/api/images?sort=${dualSortMode}&enableInclude=${enableInclude}`).then(r => r.json()).then(data => {
+                fetch(`/api/images?sort=${dualSortMode}&enableInclude=${enableInclude}&compact=1`).then(r => r.json()).then(data => {
                     currentConfigFile = data.configFile || '';
-                    allImagesUrls = data.images;
+                    allImagesUrls = expandCompactImages(data);
                     updateFolderDrawer();
                     
                     if (allImagesUrls.length === 0) {
@@ -1346,11 +1363,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         updateSortIcon();
 
-        fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}`)
+        fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}&compact=1`)
             .then(r => r.json())
             .then(data => {
                 currentConfigFile = data.configFile || '';
-                allImagesUrls = data.images;
+                allImagesUrls = expandCompactImages(data);
                 updateFolderDrawer();
 
                 const sortNames = {
@@ -1823,11 +1840,11 @@ document.addEventListener('DOMContentLoaded', () => {
         updateSortIcon();
 
         const activeSort = mode === 'dual' ? dualSortMode : gallerySortMode;
-        fetch(`/api/images?sort=${activeSort}&enableInclude=${enableInclude}`)
+        fetch(`/api/images?sort=${activeSort}&enableInclude=${enableInclude}&compact=1`)
             .then(r => r.json())
             .then(data => {
                 currentConfigFile = data.configFile || '';
-                allImagesUrls = data.images || [];
+                allImagesUrls = expandCompactImages(data);
                 updateFolderDrawer();
 
                 const sortNames = {
@@ -1985,11 +2002,11 @@ document.addEventListener('DOMContentLoaded', () => {
             currentImgUrl = allImagesUrls[GalleryView.currentIndex];
         }
         
-        fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}`)
+        fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}&compact=1`)
             .then(r => r.json())
             .then(data => {
                 currentConfigFile = data.configFile || '';
-                allImagesUrls = data.images || [];
+                allImagesUrls = expandCompactImages(data);
                 updateFolderDrawer();
                 const total = data.totalFound !== undefined ? data.totalFound : allImagesUrls.length;
                 
@@ -2581,11 +2598,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     const mode = localStorage.getItem(STORAGE_KEY_MODE) || 'gallery';
                     const currentSort = mode === 'dual' ? dualSortMode : gallerySortMode;
                     
-                    fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}`)
+                    fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}&compact=1`)
                         .then(r => r.json())
                         .then(data => {
                             currentConfigFile = data.configFile || checkedItems.join(', ');
-                            allImagesUrls = data.images || [];
+                            allImagesUrls = expandCompactImages(data);
                             updateFolderDrawer();
                             
                             if (allImagesUrls.length === 0) {
@@ -4515,12 +4532,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         const mode = localStorage.getItem(STORAGE_KEY_MODE) || 'gallery';
                         const currentSort = mode === 'dual' ? dualSortMode : gallerySortMode;
                         
-                        const imagesRes = await fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}`);
+                        const imagesRes = await fetch(`/api/images?sort=${currentSort}&enableInclude=${enableInclude}&compact=1`);
                         if (!imagesRes.ok) throw new Error('Failed to fetch images');
                         const data = await imagesRes.json();
                         
                         currentConfigFile = data.configFile || configData.configFile;
-                        allImagesUrls = data.images || [];
+                        allImagesUrls = expandCompactImages(data);
                         updateFolderDrawer();
                         
                         if (allImagesUrls.length === 0) {

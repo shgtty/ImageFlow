@@ -909,7 +909,7 @@ const server = http.createServer((req, res) => {
         }
 
         const limitImages = allImages; // 制限を解除 (Remove the 1000 image limit)
-        const imageUrls = limitImages.map(img => `/image?path=${encodeURIComponent(img)}`);
+        const useCompact = reqUrl.searchParams.get('compact') === '1';
 
         res.writeHead(200, { 
             'Content-Type': 'application/json',
@@ -917,6 +917,51 @@ const server = http.createServer((req, res) => {
             'Pragma': 'no-cache',
             'Expires': '0'
         });
+
+        if (useCompact) {
+            const folderIndexMap = new Map();
+            const compactFolders = [];
+            const compactItems = new Array(limitImages.length);
+
+            for (let i = 0; i < limitImages.length; i++) {
+                const img = limitImages[i];
+                const pipeIdx = img.indexOf('|');
+                let splitPos = -1;
+                if (pipeIdx >= 0) {
+                    const lastSlash = Math.max(img.lastIndexOf('/'), img.lastIndexOf('\\'));
+                    splitPos = (lastSlash > pipeIdx) ? lastSlash + 1 : pipeIdx + 1;
+                } else {
+                    const lastSlash = Math.max(img.lastIndexOf('/'), img.lastIndexOf('\\'));
+                    splitPos = (lastSlash >= 0) ? lastSlash + 1 : 0;
+                }
+
+                const prefix = img.slice(0, splitPos);
+                const name = img.slice(splitPos);
+                let folderIdx = folderIndexMap.get(prefix);
+                if (folderIdx === undefined) {
+                    folderIdx = compactFolders.length;
+                    folderIndexMap.set(prefix, folderIdx);
+                    compactFolders.push(prefix);
+                }
+                compactItems[i] = [folderIdx, name];
+            }
+
+            res.end(JSON.stringify({
+                totalFound: allImages.length,
+                count: limitImages.length,
+                compact: true,
+                folders: compactFolders,
+                items: compactItems,
+                foldersUsed: folders,
+                filterMode: includeMode,
+                filterInclude: includes,
+                isConfigDir: !!configDir,
+                configFile: CONFIG_FILES.map(f => path.basename(f)).join(', ')
+            }));
+            return;
+        }
+
+        const imageUrls = limitImages.map(img => `/image?path=${encodeURIComponent(img)}`);
         res.end(JSON.stringify({
             totalFound: allImages.length,
             count: limitImages.length,
@@ -1364,5 +1409,6 @@ module.exports = {
     getStateFilePath,
     readSavedConfigFiles,
     setBookmarksFile,
+    ensureDbInitialized,
     server
 };
