@@ -520,6 +520,17 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    function resolveValidConfigFile(file) {
+        if (!configDir || typeof file !== 'string' || path.extname(file).toLowerCase() !== '.txt') {
+            return null;
+        }
+        const targetPath = path.join(configDir, file);
+        if (isPathInside(configDir, targetPath) && fs.existsSync(targetPath) && fs.statSync(targetPath).isFile()) {
+            return targetPath;
+        }
+        return null;
+    }
+
     if (reqUrl.pathname === '/api/set-config-file') {
         if (req.method === 'POST') {
             collectRequestBody(req, res, (body) => {
@@ -536,8 +547,8 @@ const server = http.createServer((req, res) => {
                         const validatedFiles = [];
                         const validatedPaths = [];
                         for (const file of inputFiles) {
-                            const newConfigPath = path.join(configDir, file);
-                            if (isPathInside(configDir, newConfigPath) && fs.existsSync(newConfigPath) && fs.statSync(newConfigPath).isFile()) {
+                            const newConfigPath = resolveValidConfigFile(file);
+                            if (newConfigPath) {
                                 validatedFiles.push(file);
                                 validatedPaths.push(newConfigPath);
                             }
@@ -581,20 +592,18 @@ const server = http.createServer((req, res) => {
     if (reqUrl.pathname === '/api/config-file-content') {
         if (req.method === 'GET') {
             const file = reqUrl.searchParams.get('file');
-            if (file && configDir) {
-                const targetPath = path.join(configDir, file);
-                if (isPathInside(configDir, targetPath) && fs.existsSync(targetPath) && fs.statSync(targetPath).isFile()) {
-                    try {
-                        const content = fs.readFileSync(targetPath, 'utf8');
-                        res.writeHead(200, { 'Content-Type': 'application/json' });
-                        res.end(JSON.stringify({ content }));
-                        return;
-                    } catch (e) {
-                        console.error('Error reading config file content:', e);
-                        res.writeHead(500);
-                        res.end(JSON.stringify({ error: 'Failed to read file' }));
-                        return;
-                    }
+            const targetPath = resolveValidConfigFile(file);
+            if (targetPath) {
+                try {
+                    const content = fs.readFileSync(targetPath, 'utf8');
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ content }));
+                    return;
+                } catch (e) {
+                    console.error('Error reading config file content:', e);
+                    res.writeHead(500);
+                    res.end(JSON.stringify({ error: 'Failed to read file' }));
+                    return;
                 }
             }
             res.writeHead(400);
@@ -604,9 +613,9 @@ const server = http.createServer((req, res) => {
             collectRequestBody(req, res, (body) => {
                 try {
                     const data = JSON.parse(body);
-                    if (data.file && data.content !== undefined && configDir) {
-                        const targetPath = path.join(configDir, data.file);
-                        if (isPathInside(configDir, targetPath) && fs.existsSync(targetPath) && fs.statSync(targetPath).isFile()) {
+                    if (data.content !== undefined) {
+                        const targetPath = resolveValidConfigFile(data.file);
+                        if (targetPath) {
                             fs.writeFileSync(targetPath, data.content, 'utf8');
                             res.writeHead(200, { 'Content-Type': 'application/json' });
                             res.end(JSON.stringify({ success: true }));
